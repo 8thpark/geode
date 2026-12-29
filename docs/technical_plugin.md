@@ -274,6 +274,10 @@ them back into ordinary per file failures the moment they cross the boundary.
 A pulled deletion is moved to trash, never hard removed, so a delete that turns out to be a mistake
 stays recoverable on this device. That mirrors what Obsidian does for a manual delete.
 
+After a deletion, empty parent folders are removed up to the first nonempty folder. Removal is
+nonrecursive, so a file created during cleanup is left in place; hidden files also keep a folder.
+Cleanup errors are logged without reporting the already-trashed file as a failed deletion.
+
 System trash is tried first. The vault local `.trash` folder is the fallback when the OS has no
 trash, as on mobile or a headless host, so the file is always recoverable somewhere rather than
 gone.
