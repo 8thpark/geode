@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { DataAdapter, Workspace } from "obsidian";
 import { DEFAULT_SETTINGS } from "../settings/settings.ts";
 import type { LocalWriter, WriteMode } from "../sync/execute.ts";
+import { nodeVault } from "./fs.ts";
 import { createObsidianLocalWriter, createObsidianStore, flushOpenEditors } from "./obsidian.ts";
 import { fingerprintSettings, type Snapshot } from "./vault.ts";
 
@@ -346,6 +350,76 @@ test("createObsidianLocalWriter: deleteFile of a missing file is a no-op", async
   await writer.deleteFile("a.md");
 
   assert.deepEqual(ops, []);
+});
+
+test("createObsidianLocalWriter: deleting a nested file removes empty ancestors but preserves hidden files", async () => {
+  const root = mkdtempSync(join(tmpdir(), "geode-folders-"));
+  try {
+    mkdirSync(join(root, "keep", "nested"), { recursive: true });
+    writeFileSync(join(root, "keep", ".hidden"), "keep");
+    writeFileSync(join(root, "keep", "nested", "note.md"), "note");
+    const writer = createObsidianLocalWriter(nodeVault(root).adapter);
+
+    await writer.deleteFile("keep/nested/note.md");
+
+    assert.equal(existsSync(join(root, "keep", "nested")), false);
+    assert.equal(existsSync(join(root, "keep", ".hidden")), true);
+    assert.equal(existsSync(join(root, ".trash", "keep", "nested", "note.md")), true);
+
+    mkdirSync(join(root, "empty", "nested"), { recursive: true });
+    writeFileSync(join(root, "empty", "nested", "note.md"), "note");
+    await writer.deleteFile("empty/nested/note.md");
+    assert.equal(existsSync(join(root, "empty")), false);
+    assert.equal(existsSync(root), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("createObsidianLocalWriter: a file created during folder cleanup survives", async () => {
+  const root = mkdtempSync(join(tmpdir(), "geode-folders-"));
+  try {
+    mkdirSync(join(root, "notes"));
+    writeFileSync(join(root, "notes", "old.md"), "old");
+    const { adapter } = nodeVault(root);
+    const rmdir = adapter.rmdir.bind(adapter);
+    adapter.rmdir = async (path, recursive) => {
+      writeFileSync(join(root, "notes", "new.md"), "new");
+      await rmdir(path, recursive);
+    };
+
+    await createObsidianLocalWriter(adapter).deleteFile("notes/old.md");
+
+    assert.equal(existsSync(join(root, "notes", "new.md")), true);
+    assert.equal(existsSync(join(root, ".trash", "notes", "old.md")), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("createObsidianLocalWriter: cleanup errors do not undo a trashed deletion", async () => {
+  for (const operation of ["list", "rmdir"] as const) {
+    const root = mkdtempSync(join(tmpdir(), "geode-folders-"));
+    try {
+      mkdirSync(join(root, "notes"));
+      writeFileSync(join(root, "notes", "old.md"), "old");
+      const { adapter } = nodeVault(root);
+      adapter[operation] = async () => {
+        throw new Error(`denied ${operation}`);
+      };
+      const warnings: string[] = [];
+
+      await createObsidianLocalWriter(adapter, (message) => warnings.push(message)).deleteFile(
+        "notes/old.md",
+      );
+
+      assert.equal(existsSync(join(root, ".trash", "notes", "old.md")), true);
+      assert.equal(existsSync(join(root, "notes")), true);
+      assert.match(warnings[0], new RegExp(`denied ${operation}`));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
 });
 
 test("createObsidianStore: a missing state file reads back as empty", async () => {

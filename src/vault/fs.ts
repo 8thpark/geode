@@ -2,7 +2,7 @@
 // real adapter code can run against a real filesystem. Not shipped, nothing in the bundle imports
 // it.
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { DataAdapter, TFile, Vault } from "obsidian";
 import { normalizePath } from "./vault.ts";
@@ -22,6 +22,22 @@ export function nodeVault(root: string): { vault: Vault; adapter: DataAdapter } 
     },
     mkdir: async (path: string): Promise<void> => {
       await mkdir(abs(root, path), { recursive: true });
+    },
+    list: async (path: string): Promise<{ files: string[]; folders: string[] }> => {
+      const entries = await readdir(abs(root, path), { withFileTypes: true });
+      const files: string[] = [];
+      const folders: string[] = [];
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          folders.push(`${path}/${entry.name}`);
+        } else {
+          files.push(`${path}/${entry.name}`);
+        }
+      }
+      return { files, folders };
+    },
+    rmdir: async (path: string): Promise<void> => {
+      await rmdir(abs(root, path));
     },
     writeBinary: async (path: string, data: ArrayBuffer): Promise<void> => {
       await writeFile(abs(root, path), Buffer.from(data));

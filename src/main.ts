@@ -575,7 +575,7 @@ export default class GeodePlugin extends Plugin {
       this.settings,
     );
     const reader = createObsidianReader(this.app.vault);
-    const localWriter = createObsidianLocalWriter(this.app.vault.adapter);
+    const localWriter = createObsidianLocalWriter(this.app.vault.adapter, this.logger.warn);
 
     // Flush every open editor to disk right before the snapshot below reads the vault, so a file
     // mid edit is never invisible to this pass's drift checks (see flushOpenEditors).
